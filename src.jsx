@@ -1,6 +1,7 @@
 import React, { useEffect, useReducer, useState, useRef, useId, lazy, Suspense } from 'react';
 import { createRoot } from 'react-dom/client';
 import './style.css';
+import { createQuestionCard, canvasToPng } from './question-card.js';
 
 import { Bomb, RotateCcw, CircleCheck, Timer, Landmark, Lightbulb, Layers, Globe, Scale, Eye, Trophy, Volume2, VolumeX, XCircle, Clock3, Crown, ArrowLeft } from 'lucide-react';
 import { questionDuration, EXTRA_TIME_MS } from './timing.js';
@@ -365,16 +366,49 @@ function ResultDialog({ children, title, icon: Icon = Lightbulb, tone = '', onCa
 }
 
 const whatsappAnswerEmojis = ['👍', '❤️', '🔥', '👏'];
-function ShareQuestion({ prompt, options }) {
-  const text = [
-    '🧠 ¡Responde esta pregunta!',
-    readablePrompt(prompt),
-    ...options.map((option, i) => `${whatsappAnswerEmojis[i] || `🔹${String.fromCharCode(65 + i)}`} ${option}`),
-    '',
-    'Responde con el emoji de la opción que eliges 👇'
-  ].join('\n');
-  const href = `https://wa.me/?text=${encodeURIComponent(text)}`;
-  return <a className="secondary whatsapp-share" href={href} target="_blank" rel="noopener noreferrer" aria-label="Compartir pregunta por WhatsApp">Compartir por WhatsApp</a>;
+function ShareQuestion({ prompt, options, topic = '' }) {
+  const [image, setImage] = useState(null);
+  const [error, setError] = useState('');
+  const promptText = typeof prompt === 'string' ? prompt : prompt?.texto || '';
+  async function prepareImage() {
+    try {
+      const canvas = createQuestionCard({ topic, prompt: readablePrompt(promptText), options: options.slice(0, 4), emojis: whatsappAnswerEmojis });
+      const blob = await canvasToPng(canvas);
+      setImage({ blob, url: URL.createObjectURL(blob) });
+      setError('');
+    } catch { setError('No se pudo crear la imagen. Inténtalo nuevamente.'); }
+  }
+  async function sendImage() {
+    const file = new File([image.blob], 'reto-filosofia.png', { type: 'image/png' });
+    if (!navigator.share || !navigator.canShare?.({ files: [file] })) {
+      setError('Este navegador no permite enviar imágenes directamente. Descarga la tarjeta y adjúntala en WhatsApp.');
+      return;
+    }
+    try { await navigator.share({ files: [file] }); }
+    catch (reason) { if (reason?.name !== 'AbortError') setError('No se pudo abrir el menú para compartir.'); }
+  }
+  function close() {
+    if (image?.url) URL.revokeObjectURL(image.url);
+    setImage(null);
+    setError('');
+  }
+  return <>
+    <button className="secondary whatsapp-share" onClick={prepareImage} aria-label="Preparar imagen para compartir por WhatsApp">Compartir imagen por WhatsApp</button>
+    {image && <div className="share-overlay" role="presentation" onClick={event => { if (event.target === event.currentTarget) close(); }}>
+      <section className="share-card-dialog" role="dialog" aria-modal="true" aria-labelledby="share-card-title">
+        <h2 id="share-card-title">Compartir reto en WhatsApp</h2>
+        <button className="share-close" onClick={close} aria-label="Cerrar">×</button>
+        <img className="share-card-preview" src={image.url} alt="Tarjeta con la pregunta y sus cuatro opciones" />
+        <p>Se compartirá únicamente la imagen de la pregunta.</p>
+        {error && <p role="status" className="share-error">{error}</p>}
+        <div className="share-card-actions">
+          <button className="share-whatsapp-button" onClick={sendImage}>💬 Enviar imagen a WhatsApp</button>
+          <a className="share-download-button" href={image.url} download="reto-filosofia.png">📥 Descargar imagen</a>
+        </div>
+      </section>
+    </div>}
+    {!image && error && <p role="status" className="share-error">{error}</p>}
+  </>;
 }
 
 function Explanation({ prompt, answer, choice, collapsed = false, customExplanation = '' }) {
@@ -439,7 +473,7 @@ function Study({ onExit, onMode }) {
             </div>
             {choice !== null && <ResultDialog title={choice === correct ? '¡Muy bien!' : 'Aprendamos de esta respuesta'} icon={choice === correct ? CircleCheck : XCircle} tone={choice === correct ? 'success' : 'error'}>
               <div className="result-content"><p className="question-recap">{readablePrompt(prompt)}</p><Explanation prompt={prompt} answer={answer} choice={options[choice]} /></div>
-              <div className="result-actions"><ShareQuestion prompt={prompt} options={options} /><button className="primary" onClick={() => { playSound('click'); setChoice(null); setIndex(index + 1); }}>{index + 1 === rows.length ? 'Ver resultado' : 'Siguiente pregunta'}</button></div>
+              <div className="result-actions"><ShareQuestion prompt={prompt} options={options} topic={topics[group][0]} /><button className="primary" onClick={() => { playSound('click'); setChoice(null); setIndex(index + 1); }}>{index + 1 === rows.length ? 'Ver resultado' : 'Siguiente pregunta'}</button></div>
             </ResultDialog>}
           </>
         )}
@@ -770,7 +804,7 @@ function App() {
               {state.crownRound && result === 'correct' && <div className="crown-reward"><Crown size={32} aria-hidden="true" /><strong>¡Ganaste la corona de {topic}!</strong></div>}
             </div>
             <div className="result-actions">
-              <ShareQuestion prompt={prompt} options={options} />
+              <ShareQuestion prompt={prompt} options={options} topic={topic} />
               <button className="primary" onClick={() => send('next')}>{result === 'correct' && state.correctAnswers.length === questions.length ? 'Ver resultado' : result === 'correct' && !state.crownRound && questions.some((q, i) => q[3] === topic && !state.solved.includes(i)) ? progressInTopic(state, topic) === perSector - 1 ? 'Responder por la corona' : 'Siguiente pregunta' : 'Volver a la ruleta'}</button>
               {result === 'incorrect' && !specialMode(state.mode) && state.secondChance && !state.crownRound && !state.reserves.includes(topic) &&
                 <button className="secondary" onClick={() => send('secondChance', { levelDeck: questionFrom(state.campaign[topics.findIndex(([name]) => name === topic)][levelCount * perTopic], topic) })}>Segunda oportunidad · Otra pregunta</button>}
