@@ -364,6 +364,19 @@ function ResultDialog({ children, title, icon: Icon = Lightbulb, tone = '', onCa
   </dialog>;
 }
 
+const whatsappAnswerEmojis = ['👍', '❤️', '🔥', '👏'];
+function ShareQuestion({ prompt, options }) {
+  const text = [
+    '🧠 ¡Responde esta pregunta!',
+    readablePrompt(prompt),
+    ...options.map((option, i) => `${whatsappAnswerEmojis[i] || `🔹${String.fromCharCode(65 + i)}`} ${option}`),
+    '',
+    'Responde con el emoji de la opción que eliges 👇'
+  ].join('\n');
+  const href = `https://wa.me/?text=${encodeURIComponent(text)}`;
+  return <a className="secondary whatsapp-share" href={href} target="_blank" rel="noopener noreferrer" aria-label="Compartir pregunta por WhatsApp">Compartir por WhatsApp</a>;
+}
+
 function Explanation({ prompt, answer, choice, collapsed = false, customExplanation = '' }) {
   const guide = formalGuide(prompt);
   const lesson = lessonFor(prompt);
@@ -426,7 +439,7 @@ function Study({ onExit, onMode }) {
             </div>
             {choice !== null && <ResultDialog title={choice === correct ? '¡Muy bien!' : 'Aprendamos de esta respuesta'} icon={choice === correct ? CircleCheck : XCircle} tone={choice === correct ? 'success' : 'error'}>
               <div className="result-content"><p className="question-recap">{readablePrompt(prompt)}</p><Explanation prompt={prompt} answer={answer} choice={options[choice]} /></div>
-              <div className="result-actions"><button className="primary" onClick={() => { playSound('click'); setChoice(null); setIndex(index + 1); }}>{index + 1 === rows.length ? 'Ver resultado' : 'Siguiente pregunta'}</button></div>
+              <div className="result-actions"><ShareQuestion prompt={prompt} options={options} /><button className="primary" onClick={() => { playSound('click'); setChoice(null); setIndex(index + 1); }}>{index + 1 === rows.length ? 'Ver resultado' : 'Siguiente pregunta'}</button></div>
             </ResultDialog>}
           </>
         )}
@@ -757,6 +770,7 @@ function App() {
               {state.crownRound && result === 'correct' && <div className="crown-reward"><Crown size={32} aria-hidden="true" /><strong>¡Ganaste la corona de {topic}!</strong></div>}
             </div>
             <div className="result-actions">
+              <ShareQuestion prompt={prompt} options={options} />
               <button className="primary" onClick={() => send('next')}>{result === 'correct' && state.correctAnswers.length === questions.length ? 'Ver resultado' : result === 'correct' && !state.crownRound && questions.some((q, i) => q[3] === topic && !state.solved.includes(i)) ? progressInTopic(state, topic) === perSector - 1 ? 'Responder por la corona' : 'Siguiente pregunta' : 'Volver a la ruleta'}</button>
               {result === 'incorrect' && !specialMode(state.mode) && state.secondChance && !state.crownRound && !state.reserves.includes(topic) &&
                 <button className="secondary" onClick={() => send('secondChance', { levelDeck: questionFrom(state.campaign[topics.findIndex(([name]) => name === topic)][levelCount * perTopic], topic) })}>Segunda oportunidad · Otra pregunta</button>}
